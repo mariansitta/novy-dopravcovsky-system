@@ -182,7 +182,8 @@ class CargoController extends Controller
 
         $totalDriverPrice = round((float) $transports->sum('driver_price'), 2);
 
-        // km trasy, prejazdy a sadzby posiela damaro (SyncCargoWeekSummariesJob);
+        // km trasy, prejazdy, mýto a sadzby za km posiela damaro (SyncCargoWeekSummariesJob); sadzby sa zatiaľ
+        // nezobrazujú, preto sa neposielajú ani do prehliadača (z km by si dopravca dopočítal sumu podľa km);
         // len k vlastným prepravám dopravcu – inak by cez parameter videl súhrn cudzieho vozidla
         $route = $transports->isNotEmpty()
             ? CargoWeekSummary::where('vehicle_plate', $vehiclePlate)->where('cargo_week', (int) $cargoWeek)->first()
@@ -200,7 +201,6 @@ class CargoController extends Controller
                 'route_error'           => (bool) $route?->route_error,
                 'route_missing'         => (int) $route?->route_missing,
                 'toll_eur'              => $route?->toll_eur,
-                'rates'                 => $route?->rates ?? [],
             ],
         ]);
     }

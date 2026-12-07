@@ -85,7 +85,7 @@
                     </table>
                 </div>
 
-                {{-- Súhrn – ako v damaro Objednávky cargo („Pohľad dopravcu“); km trasy a sadzby posiela damaro --}}
+                {{-- Súhrn – ako v damaro Objednávky cargo („Pohľad dopravcu“), zatiaľ bez sadzieb za km; km trasy posiela damaro --}}
                 <div id="cargo-summary">
                     <div class="alert alert-info mb-2 p-2">
                         <table>
@@ -107,20 +107,13 @@
                                     <td class="font-weight-light pr-2">Km podľa trasy AT: </td>
                                     <td><span class="km-trasa-at font-weight-bold">–</span></td>
                                 </tr>
+                                {{-- sadzby za km sa dopravcovi zatiaľ nezobrazujú – z km by si dopočítal sumu podľa km --}}
                                 <tr>
                                     <td class="font-weight-light pr-2">Spolu: </td>
                                     <td>
-                                        <span class="km-trasa font-weight-bold">–</span>
-                                        <span class="km-trasa-note font-weight-light"></span>
+                                        <span class="spolu font-weight-bold">–</span>
+                                        <span class="spolu-note font-weight-light"></span>
                                     </td>
-                                </tr>
-                                <tr>
-                                    <td class="font-weight-light pr-2">Cena za km mimo AT: </td>
-                                    <td><span class="sadzba-km font-weight-bold">–</span></td>
-                                </tr>
-                                <tr>
-                                    <td class="font-weight-light pr-2">Cena za km AT: </td>
-                                    <td><span class="sadzba-km-at font-weight-bold">–</span></td>
                                 </tr>
                             </tbody>
                         </table>
@@ -211,41 +204,25 @@ $(document).ready(function () {
         var eur = function (value) {
             return present(value) ? decimals(value, 2) + ' €' : '–';
         };
-        // sadzby platné v dni jazdy – pri zmene uprostred týždňa „1,40 €, od 15. 12. 1,50 €“
-        var rates = function (field) {
-            if (!summary.rates || !summary.rates.length) return '–';
-
-            return summary.rates.map(function (rate, index) {
-                var value = decimals(rate[field], 2) + ' €';
-                if (index === 0 || !rate.valid_from) return value;
-
-                var day = rate.valid_from.split('-');
-                return 'od ' + Number(day[2]) + '. ' + Number(day[1]) + '. ' + value;
-            }).join(', ');
-        };
-
         $summary.find('.pocet-objednavok').text(summary.count);
         $summary.find('.suma-dopravca').text(Number(summary.total_driver_price).toLocaleString('sk-SK'));
 
         $summary.find('.km-trasa-mimo-at').text(km(summary.route_km_outside_at));
         $summary.find('.km-trasa-at').text(km(summary.route_km_at));
-        $summary.find('.sadzba-km').text(rates('rate_km'));
-        $summary.find('.sadzba-km-at').text(rates('rate_km_at'));
 
-        // km celej trasy vrátane prejazdov (štart / koniec predchádzajúcej objednávky, cieľ)
+        // Spolu = km celej trasy vrátane prejazdov (štart / koniec predchádzajúcej objednávky, cieľ)
         var routeNote = '';
         if (present(summary.route_km)) {
-            $summary.find('.km-trasa').text(km(summary.route_km));
+            $summary.find('.spolu').text(km(summary.route_km));
             routeNote = '(z toho prejazdy ' + km(summary.route_empty_km)
-                + (present(summary.toll_eur) ? ', mýto ' + eur(summary.toll_eur) : '')
-                + ')';
+                + (present(summary.toll_eur) ? ', mýto ' + eur(summary.toll_eur) : '') + ')';
         } else {
-            $summary.find('.km-trasa').text(summary.route_error ? 'nepodarilo sa vypočítať' : '–');
+            $summary.find('.spolu').text(summary.route_error ? 'nepodarilo sa vypočítať' : '–');
         }
         if (summary.route_missing) {
             routeNote += ' – ' + summary.route_missing + ' zast. bez súradníc';
         }
-        $summary.find('.km-trasa-note').text(routeNote);
+        $summary.find('.spolu-note').text(routeNote);
     }
 
     // Inicializácia DataTable
