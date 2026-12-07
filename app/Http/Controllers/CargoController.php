@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CargoWeekSummary;
 use App\Models\Transport;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -99,16 +100,26 @@ class CargoController extends Controller
         $transports = Transport::withTrashed()
             ->where('user_id', $userId)
             ->where('cargo_vehicle_plate', $vehiclePlate)
+            // ako damaro Order::scopeInCargoWeeks
             ->where(function ($q) use ($cargoWeek, $weekStart, $weekEnd) {
                 // 1) explicitne nastavený cargo_week → podľa YYYYWW kódu
                 $q->where('cargo_week', (int) $cargoWeek);
-                // 2) bez cargo_week → podľa loading_date v rozsahu týždňa
+                // 2) bez cargo_week → podľa dátumu výkonu; ak nie je zadaný, podľa loading_date v rozsahu týždňa
                 $q->orWhere(function ($x) use ($weekStart, $weekEnd) {
                     $x->whereNull('cargo_week')
-                      ->whereBetween('loading_date', [$weekStart, $weekEnd]);
+                      ->where(function ($d) use ($weekStart, $weekEnd) {
+                          $d->whereBetween('cargo_date', [$weekStart, $weekEnd])
+                            ->orWhere(function ($l) use ($weekStart, $weekEnd) {
+                                $l->whereNull('cargo_date')
+                                  ->whereBetween('loading_date', [$weekStart, $weekEnd]);
+                            });
+                      });
                 });
             })
-            ->get();
+            ->get()
+            // poradie ako Objednávky cargo v damaro (aj čísla na mape trasy) – tabuľka sa inak neradí
+            ->sortBy(fn (Transport $t) => $this->sortKey($t))
+            ->values();
 
         $data = $transports->map(function ($t) {
             $loadings   = $t->loadings_json  ?? [];
@@ -170,19 +181,44 @@ class CargoController extends Controller
         });
 
         $totalDriverPrice = round((float) $transports->sum('driver_price'), 2);
-        $totalDistance    = round((float) $transports->sum('distance'), 2);
-        $pricePerKm       = $totalDistance > 0
-            ? round($totalDriverPrice / $totalDistance, 4)
-            : 0;
+
+        // km trasy, prejazdy a sadzby posiela damaro (SyncCargoWeekSummariesJob);
+        // len k vlastným prepravám dopravcu – inak by cez parameter videl súhrn cudzieho vozidla
+        $route = $transports->isNotEmpty()
+            ? CargoWeekSummary::where('vehicle_plate', $vehiclePlate)->where('cargo_week', (int) $cargoWeek)->first()
+            : null;
 
         return response()->json([
             'data' => $data,
             'summary' => [
-                'count'             => $transports->count(),
-                'total_driver_price' => $totalDriverPrice,
-                'diff_km'           => $totalDistance,
-                'price_per_km'      => $pricePerKm,
+                'count'                 => $transports->count(),
+                'total_driver_price'    => $totalDriverPrice,
+                'route_km'              => $route?->route_km,
+                'route_km_outside_at'   => $route?->route_km_outside_at,
+                'route_km_at'           => $route?->route_km_at,
+                'route_empty_km'        => $route?->route_empty_km,
+                'route_error'           => (bool) $route?->route_error,
+                'route_missing'         => (int) $route?->route_missing,
+                'toll_eur'              => $route?->toll_eur,
+                'rates'                 => $route?->rates ?? [],
             ],
         ]);
+    }
+
+    /**
+     * Ako damaro CargoSequenceService::sortKey: dátum výkonu, inak termín prvej nakládky; pri zhode skôr
+     * vytvorená objednávka (id objednávky v damaro). Kým sync nedoplní order_id, rozhoduje id prepravy.
+     */
+    private function sortKey(Transport $t): string
+    {
+        $date = $t->cargo_date ?: (($t->loadings_json ?? [])[0]['deadline'] ?? null);
+
+        try {
+            $day = $date ? Carbon::parse($date)->format('Ymd') : '99999999';
+        } catch (\Throwable) {
+            $day = '99999999';
+        }
+
+        return $day . sprintf('%010d', $t->order_id ?? 0) . sprintf('%010d', $t->id);
     }
 }

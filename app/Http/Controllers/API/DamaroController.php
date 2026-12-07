@@ -11,6 +11,7 @@ use App\Http\Requests\ExistingTransportsRequest;
 use App\Http\Requests\ModifyDriverNoticeRequest;
 use Illuminate\Support\Facades\Mail;
 use App\Mail\NotifyMail;
+use App\Models\CargoWeekSummary;
 use App\Models\Status;
 use App\Models\Transport;
 use App\Models\TransportNotice;
@@ -320,9 +321,11 @@ class DamaroController extends Controller
             return response()->json(['error' => 'Transport not found'], 404);
         }
 
+        $transport->order_id                  = $request->input('order_id');
         $transport->cargo_vehicle_plate       = $request->input('cargo_vehicle_plate');
         $transport->cargo_vehicle_description = $request->input('cargo_vehicle_description');
         $transport->cargo_week                = $request->input('cargo_week');
+        $transport->cargo_date                = $request->input('cargo_date');
         $transport->pdf_pin                   = $request->input('pdf_pin');
         $transport->loadings_json             = $request->input('loadings', []);
         $transport->unloadings_json           = $request->input('unloadings', []);
@@ -330,6 +333,37 @@ class DamaroController extends Controller
         $transport->price_per_km              = $request->input('price_per_km');
         $transport->invoice_type              = $request->input('invoice_type');
         $transport->save();
+
+        return response()->json(['ok' => true], 200);
+    }
+
+    // Súhrn trasy cargo vozidla po týždňoch (km, prejazdy, mýto, sadzby) – súhrn pod tabuľkou cargo
+    public function update_cargo_week_summaries(Request $request) {
+        $plate = $request->input('vehicle_plate');
+
+        if (!$plate) {
+            return response()->json(['error' => 'Missing vehicle_plate'], 422);
+        }
+
+        foreach ((array) $request->input('summaries', []) as $summary) {
+            if (empty($summary['cargo_week'])) {
+                continue;
+            }
+
+            CargoWeekSummary::updateOrCreate(
+                ['vehicle_plate' => $plate, 'cargo_week' => (int) $summary['cargo_week']],
+                [
+                    'route_km'              => $summary['route_km'] ?? null,
+                    'route_km_outside_at'   => $summary['route_km_outside_at'] ?? null,
+                    'route_km_at'           => $summary['route_km_at'] ?? null,
+                    'route_empty_km'        => $summary['route_empty_km'] ?? null,
+                    'toll_eur'              => $summary['toll_eur'] ?? null,
+                    'route_missing'         => (int) ($summary['route_missing'] ?? 0),
+                    'route_error'           => !empty($summary['route_error']),
+                    'rates'                 => json_decode($summary['rates'] ?? 'null', true) ?: null,
+                ]
+            );
+        }
 
         return response()->json(['ok' => true], 200);
     }

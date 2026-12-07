@@ -39,6 +39,8 @@ class Transport extends BaseModel
         'cargo_vehicle_plate',
         'cargo_vehicle_description',
         'cargo_week',
+        'cargo_date',
+        'order_id',
         'pdf_pin',
         'loadings_json',
         'unloadings_json',

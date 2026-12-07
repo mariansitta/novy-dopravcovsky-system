@@ -6,6 +6,16 @@
     <body data-layout="horizontal" data-topbar="dark">
 @endsection
 
+@section('css')
+<style>
+    /* súhrn pod tabuľkou vo farbách damaro (alert-info šablóny damaro) */
+    #cargo-summary .alert-info { color: #7a6fbe; background-color: #eceaf6; border: 0; }
+    #cargo-summary .font-weight-light { font-weight: 300; }
+    #cargo-summary .font-weight-bold { font-weight: 700; }
+    #cargo-summary .pr-2 { padding-right: .5rem; }
+</style>
+@endsection
+
 @section('content')
 <div class="row">
     <div class="col-12">
@@ -75,7 +85,7 @@
                     </table>
                 </div>
 
-                {{-- Súhrn --}}
+                {{-- Súhrn – ako v damaro Objednávky cargo („Pohľad dopravcu“); km trasy a sadzby posiela damaro --}}
                 <div id="cargo-summary">
                     <div class="alert alert-info mb-2 p-2">
                         <table>
@@ -88,16 +98,30 @@
                                     <td class="font-weight-light pr-2">Suma dopravca: </td>
                                     <td><span class="suma-dopravca font-weight-bold">0</span> &euro;</td>
                                 </tr>
-                                {{--
+                                {{-- km celej trasy vrátane prejazdov; mimo AT / AT len z nákladného routingu (HERE) --}}
                                 <tr>
-                                    <td class="font-weight-light pr-2">Celkom km: </td>
-                                    <td><span class="rozdiel-km font-weight-bold">0</span> km</td>
+                                    <td class="font-weight-light pr-2">Km podľa trasy mimo AT: </td>
+                                    <td><span class="km-trasa-mimo-at font-weight-bold">–</span></td>
                                 </tr>
                                 <tr>
-                                    <td class="font-weight-light pr-2">Cena za km: </td>
-                                    <td><span class="cena-za-km font-weight-bold">0</span></td>
+                                    <td class="font-weight-light pr-2">Km podľa trasy AT: </td>
+                                    <td><span class="km-trasa-at font-weight-bold">–</span></td>
                                 </tr>
-                                --}}
+                                <tr>
+                                    <td class="font-weight-light pr-2">Spolu: </td>
+                                    <td>
+                                        <span class="km-trasa font-weight-bold">–</span>
+                                        <span class="km-trasa-note font-weight-light"></span>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td class="font-weight-light pr-2">Cena za km mimo AT: </td>
+                                    <td><span class="sadzba-km font-weight-bold">–</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="font-weight-light pr-2">Cena za km AT: </td>
+                                    <td><span class="sadzba-km-at font-weight-bold">–</span></td>
+                                </tr>
                             </tbody>
                         </table>
                     </div>
@@ -172,6 +196,58 @@ $(document).ready(function () {
         loadWeeks(currentWeek, currentYear);
     });
 
+    // Súhrn pod tabuľkou – rovnaké texty a formát ako damaro Objednávky cargo (Pohľad dopravcu)
+    function renderSummary(summary) {
+        var $summary = $('#cargo-summary');
+        var present = function (value) {
+            return value !== null && value !== undefined;
+        };
+        var decimals = function (value, digits) {
+            return Number(value).toLocaleString('sk-SK', {minimumFractionDigits: digits, maximumFractionDigits: digits});
+        };
+        var km = function (value) {
+            return present(value) ? decimals(value, 1) + ' km' : '–';
+        };
+        var eur = function (value) {
+            return present(value) ? decimals(value, 2) + ' €' : '–';
+        };
+        // sadzby platné v dni jazdy – pri zmene uprostred týždňa „1,40 €, od 15. 12. 1,50 €“
+        var rates = function (field) {
+            if (!summary.rates || !summary.rates.length) return '–';
+
+            return summary.rates.map(function (rate, index) {
+                var value = decimals(rate[field], 2) + ' €';
+                if (index === 0 || !rate.valid_from) return value;
+
+                var day = rate.valid_from.split('-');
+                return 'od ' + Number(day[2]) + '. ' + Number(day[1]) + '. ' + value;
+            }).join(', ');
+        };
+
+        $summary.find('.pocet-objednavok').text(summary.count);
+        $summary.find('.suma-dopravca').text(Number(summary.total_driver_price).toLocaleString('sk-SK'));
+
+        $summary.find('.km-trasa-mimo-at').text(km(summary.route_km_outside_at));
+        $summary.find('.km-trasa-at').text(km(summary.route_km_at));
+        $summary.find('.sadzba-km').text(rates('rate_km'));
+        $summary.find('.sadzba-km-at').text(rates('rate_km_at'));
+
+        // km celej trasy vrátane prejazdov (štart / koniec predchádzajúcej objednávky, cieľ)
+        var routeNote = '';
+        if (present(summary.route_km)) {
+            $summary.find('.km-trasa').text(km(summary.route_km));
+            routeNote = '(z toho prejazdy ' + km(summary.route_empty_km)
+                + (present(summary.toll_eur) ? ', mýto ' + eur(summary.toll_eur) : '')
+                + ')';
+        } else {
+            $summary.find('.km-trasa').text(summary.route_error ? 'nepodarilo sa vypočítať' : '–');
+        }
+        if (summary.route_missing) {
+            routeNote += ' – ' + summary.route_missing + ' zast. bez súradníc';
+        }
+        $summary.find('.km-trasa-note').text(routeNote);
+    }
+
     // Inicializácia DataTable
     function initTable() {
         if (cargoTable) {
@@ -233,10 +309,7 @@ $(document).ready(function () {
                 type: 'GET',
                 dataSrc: function(json) {
                     if (json.summary) {
-                        $('#cargo-summary .pocet-objednavok').text(json.summary.count);
-                        $('#cargo-summary .suma-dopravca').text(Number(json.summary.total_driver_price).toLocaleString('sk-SK'));
-                        //$('#cargo-summary .rozdiel-km').text(Number(json.summary.diff_km).toLocaleString('sk-SK'));
-                        //$('#cargo-summary .cena-za-km').text(Number(json.summary.price_per_km).toLocaleString('sk-SK'));
+                        renderSummary(json.summary);
                     }
                     return json.data;
                 },
