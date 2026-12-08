@@ -206,19 +206,25 @@ class CargoController extends Controller
     }
 
     /**
-     * Ako damaro CargoSequenceService::sortKey: dátum výkonu, inak termín prvej nakládky; pri zhode skôr
-     * vytvorená objednávka (id objednávky v damaro). Kým sync nedoplní order_id, rozhoduje id prepravy.
+     * Ako damaro CargoSequenceService::sortKey: dátum výkonu, inak termín prvej nakládky; pri zhode skôr tá,
+     * ktorá sa skôr vyloží (najneskorší termín jej vykládok), potom skôr vytvorená objednávka (id objednávky
+     * v damaro). Kým sync nedoplní order_id, rozhoduje id prepravy.
      */
     private function sortKey(Transport $t): string
     {
         $date = $t->cargo_date ?: (($t->loadings_json ?? [])[0]['deadline'] ?? null);
+        $unloading = collect($t->unloadings_json ?? [])->pluck('deadline')->filter()->max();
 
+        return $this->sortDay($date) . $this->sortDay($unloading)
+            . sprintf('%010d', $t->order_id ?? 0) . sprintf('%010d', $t->id);
+    }
+
+    private function sortDay($date): string
+    {
         try {
-            $day = $date ? Carbon::parse($date)->format('Ymd') : '99999999';
+            return $date ? Carbon::parse($date)->format('Ymd') : '99999999';
         } catch (\Throwable) {
-            $day = '99999999';
+            return '99999999';
         }
-
-        return $day . sprintf('%010d', $t->order_id ?? 0) . sprintf('%010d', $t->id);
     }
 }
